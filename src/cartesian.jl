@@ -26,6 +26,7 @@ struct CartesianCoords{TC <: AbstractSkyCoords, TF <: Real} <: AbstractSkyCoords
     vec::SVector{3, TF}
 
     function CartesianCoords{TC, TF}(vec) where {TC <: AbstractSkyCoords, TF <: Real}
+        _checkframe(TC)
         TCF = _eltype(TC)
         if !(TCF === TF || TCF === nothing)
             throw(ArgumentError("Element type $TF conflicts with the frame tag $TC. Use the element-type-free tag $(constructorof(TC)) or the matching element type $TCF"))
@@ -77,19 +78,19 @@ cartesian(c::AbstractSkyCoords) = CartesianCoords{constructorof(typeof(c))}(coor
 """
     spherical(c::AbstractSkyCoords)
 
-Returns the spherical representation of the coordinate `c`. Coordinate arguments that are already in spherical coordinates are simply returned. If `c` is a [`CartesianCoords`](@ref) object, the Cartesian representation is converted to spherical and returned as `TC(lon, lat)` where `c::CartesianCoords{TC}`.
+Returns the spherical representation of the coordinate `c`. Coordinate arguments that are already in spherical coordinates are simply returned. If `c` is a [`CartesianCoords`](@ref) object, the Cartesian representation is converted to spherical and returned as a coordinate of the tag frame `TC` where `c::CartesianCoords{TC}`.
 
 ### See also
 [`cartesian`](@ref)
 """
 spherical(c::AbstractSkyCoords) = c
-spherical(c::CartesianCoords{TC}) where {TC <: AbstractSkyCoords} = TC(cart2coords(vec(c))...)
+spherical(c::CartesianCoords{TC}) where {TC <: AbstractSkyCoords} = fromlonlat(TC, cart2coords(vec(c))...)
 
 # `convert` handles target type parameters uniformly: parameters that are
 # specified are honored exactly (the `convert` contract requires returning the
 # requested type); unspecified ones are inferred from the input. Every method
 # reduces to the two orthogonal primitives: representation change
-# (`cartesian`/`spherical`) and frame rotation (`rotmat`).
+# (`cartesian`/`spherical`) and frame change (`frame_transform`).
 
 # No parameters: keep the input frame, change representation only.
 Base.convert(::Type{CartesianCoords}, c::AbstractSkyCoords) = cartesian(c)
@@ -97,18 +98,18 @@ Base.convert(::Type{CartesianCoords}, c::CartesianCoords) = c
 
 # Frame tag specified: rotate. Element type inferred from the rotated vector.
 Base.convert(::Type{CartesianCoords{TC}}, c::AbstractSkyCoords) where {TC <: AbstractSkyCoords} = convert(CartesianCoords{TC}, cartesian(c))
-Base.convert(::Type{CartesianCoords{TC}}, c::CartesianCoords{SC}) where {TC <: AbstractSkyCoords, SC <: AbstractSkyCoords} = CartesianCoords{TC}(rotmat(TC, SC) * vec(c))
+Base.convert(::Type{CartesianCoords{TC}}, c::CartesianCoords{SC}) where {TC <: AbstractSkyCoords, SC <: AbstractSkyCoords} = CartesianCoords{TC}(frame_transform(TC, SC, vec(c)))
 Base.convert(::Type{CartesianCoords{TC}}, c::CartesianCoords{TC}) where {TC <: AbstractSkyCoords} = c
 
 # Frame tag and element type specified: both honored exactly.
 Base.convert(::Type{CartesianCoords{TC, TF}}, c::AbstractSkyCoords) where {TC <: AbstractSkyCoords, TF <: Real} = convert(CartesianCoords{TC, TF}, cartesian(c))
-Base.convert(::Type{CartesianCoords{TC, TF}}, c::CartesianCoords{SC}) where {TC <: AbstractSkyCoords, TF <: Real, SC <: AbstractSkyCoords} = CartesianCoords{TC, TF}(rotmat(TC, SC) * vec(c))
+Base.convert(::Type{CartesianCoords{TC, TF}}, c::CartesianCoords{SC}) where {TC <: AbstractSkyCoords, TF <: Real, SC <: AbstractSkyCoords} = CartesianCoords{TC, TF}(frame_transform(TC, SC, vec(c)))
 Base.convert(::Type{CartesianCoords{TC, TF}}, c::CartesianCoords{TC, TF}) where {TC <: AbstractSkyCoords, TF <: Real} = c
 
 # Spherical target from a Cartesian source: rotate, then change representation.
 function Base.convert(::Type{T}, c::CartesianCoords{SC}) where {T <: AbstractSkyCoords, SC <: AbstractSkyCoords}
-    r = rotmat(T, SC) * vec(c)
-    return T(cart2coords(r)...)
+    r = frame_transform(T, SC, vec(c))
+    return fromlonlat(T, cart2coords(r)...)
 end
 
 Base.:(==)(a::CartesianCoords, b::CartesianCoords) = constructorof(typeof(a)) == constructorof(typeof(b)) && vec(a) == vec(b)

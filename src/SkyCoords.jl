@@ -1,7 +1,7 @@
 module SkyCoords
 
 import ConstructionBase: constructorof
-using LinearAlgebra: I, norm
+using LinearAlgebra: I, dot, normalize
 using Rotations: RotX, RotXYZ, RotZYZ
 using StaticArrays: SA, SVector
 
@@ -9,9 +9,15 @@ export AbstractSkyCoords,
     ICRSCoords,
     GalCoords,
     SuperGalCoords,
+    FK4Coords,
+    FK4NoETerms,
     FK5Coords,
     EclipticCoords,
     CartesianCoords,
+    ProjectedCoords,
+    AltAzCoords,
+    AltAzFrame,
+    Observer,
     separation,
     position_angle,
     offset,
@@ -20,6 +26,7 @@ export AbstractSkyCoords,
 
 include("types.jl")
 include("cartesian.jl")
+include("projected.jl")
 
 # -----------------------------------------------------------------------------
 # Helper functions: Create rotation matrix about a given axis (x, y, z)
@@ -32,12 +39,14 @@ function coords2cart(lon, lat)
 end
 
 # [x, y, z] unit vector -> (lon, lat)
-function cart2coords(v)
+# lat by asin or acos, whichever is well conditioned (below or above 45°): as accurate as atan, and faster.
+# Divided by |v|, as FK4 gives vectors slightly off unit length.
+@inline function cart2coords(v)
     x, y, z = v[begin], v[begin + 1], v[begin + 2]
-    lon = atan(y, x)
-    xy_norm = hypot(x, y)
-    lat = atan(z, xy_norm)
-    return lon, lat
+    r² = x^2 + y^2
+    n = sqrt(r² + z^2)
+    r = sqrt(r²)
+    return atan(y, x), abs(z) < r ? asin(z / n) : copysign(acos(r / n), z)
 end
 
 # -----------------------------------------------------------------------------
@@ -123,13 +132,50 @@ lon(c::SuperGalCoords) = c.l
 lat(c::SuperGalCoords) = c.b
 lat(c::EclipticCoords) = c.lat
 lon(c::EclipticCoords) = c.lon
+lon(c::AltAzCoords) = c.az
+lat(c::AltAzCoords) = c.alt
 lon(c::AbstractSkyCoords) = c.ra
 lat(c::AbstractSkyCoords) = c.dec
 
 lonlat(c::AbstractSkyCoords) = (lon(c), lat(c))
 
+# Inverse of `lonlat`: construct a coordinate of type `T` from (lon, lat)
+# angles. The generic machinery (`convert`, `spherical`, `offset`) builds
+# results through this hook, so a frame whose natural argument order is not
+# (lon, lat) only overrides it here.
+fromlonlat(::Type{T}, lon, lat) where {T <: AbstractSkyCoords} = T(lon, lat)
+# AltAzCoords is constructed as (alt, az), i.e. (lat, lon)
+fromlonlat(::Type{T}, lon, lat) where {T <: AltAzCoords} = T(lat, lon)
+
 # Abstract away specific field names (ra, dec vs l, b)
-coords2cart(c::AbstractSkyCoords) = coords2cart(lon(c), lat(c))
+coords2cart(c::AbstractSkyCoords) = coords2cart(lonlat(c)...)
+
+# Frame transformation of a Cartesian unit vector: `frame_transform(to, from, v)`.
+# This is the single primitive behind every frame change in the package
+# (`convert` reduces to it, for spherical and Cartesian representations alike).
+# For purely rotational systems — every system except FK4Coords — it is simply
+# multiplication by the `rotmat` rotation matrix below. Systems whose transform
+# is not a rotation (FK4Coords with its position-dependent E-terms) override
+# `frame_transform` directly instead of providing a `rotmat`.
+function frame_transform(::Type{T}, ::Type{S}, v) where {T <: AbstractSkyCoords, S <: AbstractSkyCoords}
+    _checkframe(T)
+    return rotmat(T, S) * v
+end
+
+# A type names a coordinate frame when supplying an element type makes it
+# concrete: `ICRSCoords`, `FK5Coords{2000}`, and `ICRSCoords{Float32}` all do;
+# a bare `FK5Coords` or `FK4Coords` (missing its equinox) does not — it
+# satisfies no `T <: FK5Coords{e}` for any single `e`, so it would silently
+# fall past every `rotmat`/`frame_transform` method and fail deep inside
+# `rotmat` with a confusing `MethodError`. Check before the lookup instead.
+# Both checks fold away at compile time on the specialized (valid) paths.
+_isframe(::Type{TC}) where {TC <: AbstractSkyCoords} =
+    isconcretetype(TC) || (TC isa UnionAll && isconcretetype(TC{Float64}))
+_checkframe(::Type{TC}) where {TC <: AbstractSkyCoords} =
+    _isframe(TC) || throw(ArgumentError(
+        "$TC does not fully specify a coordinate system (a required equinox/epoch " *
+        "is missing); fully specify its type parameters, e.g. `$TC{1950}`",
+    ))
 
 # Rotation matrix between coordinate systems: `rotmat(to, from)`
 # Note that all of these return SMatrix{3,3}{Float64}, regardless of
@@ -168,6 +214,158 @@ rotmat(::Type{<:ICRSCoords}, ::Type{<:SuperGalCoords}) = SUPERGAL_TO_ICRS
 @generated rotmat(::Type{<:FK5Coords{e1}}, ::Type{<:FK5Coords{e2}}) where {e1, e2} =
     precess_from_j2000(e1) * precess_from_j2000(e2)'
 
+# -----------------------------------------------------------------------------
+# FK4 (with E-terms of aberration)
+
+# `FK4NoETerms{e}` (see types.jl) is a purely-rotational system, so it
+# participates in the `rotmat` network like any other type. `FK4Coords` itself
+# cannot, because folding the E-terms in/out is a position-dependent correction
+# rather than a rotation; it overrides `frame_transform` below instead.
+
+# Newcomb precession, valid within the FK4/Besselian system only
+# (FK5 uses the IAU 1976/2000 Julian precession implemented by `precess_from_j2000`).
+# Explanatory Supplement to the Astronomical Almanac (Seidelmann, 1992), as
+# implemented in astropy's `FK4NoETerms._precession_matrix`.
+function newcomb_precession(byear1, byear2)
+    t1 = (byear1 - 1850.0) / 1000.0
+    dt = (byear2 - 1850.0) / 1000.0 - t1
+    dt_over_3600 = dt / 3600
+
+    zeta1 = (0.060 * t1 + 139.720) * t1 + 23035.545
+    zeta2 = -0.27 * t1 + 30.240
+    zeta = ((17.995 * dt + zeta2) * dt + zeta1) * dt_over_3600
+
+    z2 = 109.480 + 0.39 * t1
+    z = ((18.325 * dt + z2) * dt + zeta1) * dt_over_3600
+
+    theta1 = (-0.37 * t1 - 85.29) * t1 + 20051.12
+    theta2 = -0.37 * t1 - 42.65
+    theta = ((-41.8 * dt + theta2) * dt + theta1) * dt_over_3600
+
+    return RotZYZ(deg2rad(z), -deg2rad(theta), deg2rad(zeta))
+end
+
+# Besselian year -> Julian date (365.2421988-day Besselian year)
+besselian_to_jd(byear) = 2433282.4235 + (byear - 1950) * 365.2421988
+
+# Mean obliquity of the ecliptic, IAU 1980 (erfa's `obl80`)
+function mean_obliquity80(jd)
+    t = (jd - 2451545.0) / 36525.0
+    obl = @evalpoly(t, 84381.448, -46.8150, -0.00059, 0.001813)
+    return deg2rad(obl / 3600)
+end
+
+# E-terms of elliptic aberration for a given FK4 equinox (Besselian year).
+# A small (dimensionless, ~1e-4) vector correction in Cartesian space arising
+# from folding the aberration due to the eccentricity of Earth's orbit
+# directly into the FK4 catalog positions. See astropy's `fk4_e_terms`.
+function fk4_eterms(byear)
+    k = deg2rad(0.0056932)
+    jd = besselian_to_jd(byear)
+    t = (jd - besselian_to_jd(1950)) / 36525.0
+    ek = k * ((-0.000000126 * t - 0.00004193) * t + 0.01673011)
+    g = deg2rad((((0.012 * t + 1.65) * t + 6190.67) * t + 1015489.951) / 3600)
+    mekcosg = -ek * cos(g)
+    o = mean_obliquity80(jd)
+    return SA[ek * sin(g), mekcosg * cos(o), mekcosg * sin(o)]
+end
+# Computed once per equinox, at compile time
+@generated fk4_eterms(::Val{byear}) where {byear} = fk4_eterms(byear)
+
+# FK4 (with E-terms) -> FK4NoETerms: closed-form removal.
+remove_eterms(v, e) = normalize(v - e + dot(e, v) * v)
+
+# FK4NoETerms -> FK4 (with E-terms): astropy iterates w = (v + e) / (1 + e⋅w), which only rescales v + e.
+add_eterms(v, e) = normalize(v + e)
+
+# B1950 -> J2000 frame rotation, Murray 1989 A&A 218,325 eqn 28.
+const B1950_TO_J2000 = SA[
+    0.9999256794956877 -0.0111814832204662 -0.0048590038153592
+    0.0111814832391717 0.9999374848933135 -0.0000271625947142
+    0.0048590037723143 -0.0000271702937440 0.9999881946023742
+]
+
+# Correction accounting for FK4 being a slowly-rotating system, per Julian
+# century of obstime from B1950 (Murray 1989 eqn 29). We take obstime to equal
+# the FK4 equinox, matching astropy's default when no separate obstime is given.
+const FK4_CORR = SA[
+    -0.0026455262 -1.1539918689 2.1111346190
+    1.1540628161 -0.0129042997 0.0236021478
+    -2.1112979048 -0.0056024448 0.0102587734
+] * 1.0e-6
+
+fk4_B_matrix(byear) = B1950_TO_J2000 + FK4_CORR * ((byear - 1950.0) / 100.0)
+
+rotmat(::Type{<:FK4NoETerms{e}}, ::Type{<:FK4NoETerms{e}}) where {e} = I
+
+@generated rotmat(::Type{<:FK5Coords{2000}}, ::Type{<:FK4NoETerms{e}}) where {e} =
+    fk4_B_matrix(e) * newcomb_precession(e, 1950)
+@generated rotmat(::Type{<:FK4NoETerms{e}}, ::Type{<:FK5Coords{2000}}) where {e} =
+    rotmat(FK5Coords{2000}, FK4NoETerms{e})'
+
+@generated rotmat(::Type{T}, ::Type{<:FK4NoETerms{e}}) where {e, T <: AbstractSkyCoords} =
+    rotmat(T, FK5Coords{2000}) * rotmat(FK5Coords{2000}, FK4NoETerms{e})
+@generated rotmat(::Type{<:FK4NoETerms{e}}, ::Type{T}) where {e, T <: AbstractSkyCoords} =
+    rotmat(FK4NoETerms{e}, FK5Coords{2000}) * rotmat(FK5Coords{2000}, T)
+# Disambiguation, and physically correct: precess directly within the
+# Besselian/FK4 system rather than round-tripping through FK5
+# (the B-matrix correction above is a one-time system-level offset,
+# not something to apply twice).
+@generated rotmat(::Type{<:FK4NoETerms{e_to}}, ::Type{<:FK4NoETerms{e_from}}) where {e_to, e_from} =
+    newcomb_precession(e_from, e_to)
+
+# EclipticCoords and FK4NoETerms are the only two types with a generic
+# "fall back to any T <: AbstractSkyCoords" `rotmat` method (both routing
+# through FK5Coords). Without an explicit rule for this specific pair, their
+# two fallbacks are ambiguous with each other.
+@generated rotmat(::Type{<:EclipticCoords{e1}}, ::Type{<:FK4NoETerms{e2}}) where {e1, e2} =
+    rotmat(EclipticCoords{e1}, FK5Coords{e1}) * rotmat(FK5Coords{e1}, FK4NoETerms{e2})
+@generated rotmat(::Type{<:FK4NoETerms{e1}}, ::Type{<:EclipticCoords{e2}}) where {e1, e2} =
+    rotmat(FK4NoETerms{e1}, FK5Coords{2000}) * rotmat(FK5Coords{2000}, EclipticCoords{e2})
+
+# FK4Coords is FK4NoETerms with the E-terms folded in, so its frame transform
+# removes/adds the E-terms around a transform through FK4NoETerms. Because
+# these methods define the `frame_transform` primitive itself, every `convert`
+# — spherical or Cartesian, in either direction — works generically.
+frame_transform(::Type{TO}, ::Type{<:FK4Coords{e}}, v) where {TO <: AbstractSkyCoords, e} =
+    frame_transform(TO, FK4NoETerms{e}, remove_eterms(v, fk4_eterms(Val(e))))
+frame_transform(::Type{<:FK4Coords{e}}, ::Type{FROM}, v) where {e, FROM <: AbstractSkyCoords} =
+    add_eterms(frame_transform(FK4NoETerms{e}, FROM, v), fk4_eterms(Val(e)))
+# disambiguation for the FK4 -> FK4 pair; same-equinox is the identity
+frame_transform(::Type{<:FK4Coords{e_to}}, ::Type{<:FK4Coords{e_from}}, v) where {e_to, e_from} = add_eterms(
+    rotmat(FK4NoETerms{e_to}, FK4NoETerms{e_from}) * remove_eterms(v, fk4_eterms(Val(e_from))),
+    fk4_eterms(Val(e_to)),
+)
+frame_transform(::Type{<:FK4Coords{e}}, ::Type{<:FK4Coords{e}}, v) where {e} = v
+
+# -----------------------------------------------------------------------------
+# Horizontal (alt/az) coordinates
+
+# AltAzCoords (see types.jl) is a well-defined sphere, so same-frame operations,
+# Cartesian representations included, work like in any other system. Its
+# relation to the celestial frames, however, depends on the observer location
+# and time, runtime data that lives outside the type system.
+# The `frame_transform` primitive is therefore gated with an informative error
+# for every mixed pair. The actual transforms are provided by the SOFA.jl package
+# extension as frame-taking constructors, e.g., `AltAzCoords(c, frame)` with
+# an `AltAzFrame` describing the observing context.
+const ALTAZ_TO_ERROR = "Converting to horizontal coordinates requires an observer location and time. Load SOFA.jl and use `AltAzCoords(c, frame)` with an `AltAzFrame`, or the shorthand `AltAzCoords(c, observer, jd)`."
+const ALTAZ_FROM_ERROR = "Converting from horizontal coordinates requires an observer location and time. Load SOFA.jl and use a coordinate constructor such as `ICRSCoords(c, frame)` with an `AltAzFrame`, or the shorthand `ICRSCoords(c, observer, jd)`."
+
+frame_transform(::Type{<:AltAzCoords}, ::Type{<:AltAzCoords}, v) = v
+frame_transform(::Type{<:AltAzCoords}, ::Type{<:AbstractSkyCoords}, v) = throw(ArgumentError(ALTAZ_TO_ERROR))
+frame_transform(::Type{<:AbstractSkyCoords}, ::Type{<:AltAzCoords}, v) = throw(ArgumentError(ALTAZ_FROM_ERROR))
+# FK4Coords has generic `frame_transform` fallbacks of its own (see above).
+# Without explicit rules for the FK4 <--> AltAz pairs, those fallbacks are
+# ambiguous with the gates here.
+frame_transform(::Type{<:AltAzCoords}, ::Type{<:FK4Coords{e}}, v) where {e} = throw(ArgumentError(ALTAZ_TO_ERROR))
+frame_transform(::Type{<:FK4Coords{e}}, ::Type{<:AltAzCoords}, v) where {e} = throw(ArgumentError(ALTAZ_FROM_ERROR))
+# ProjectedCoords also has a generic delegation method (see projected.jl) that is
+# ambiguous with the gates above. Resolve by delegating to the origin frame, whose
+# own rule then decides: an AltAz origin passes through, a celestial origin throws.
+frame_transform(::Type{T}, ::Type{<:ProjectedCoords{TC}}, v) where {T <: AltAzCoords, TC <: AbstractSkyCoords} =
+    frame_transform(T, TC, v)
+
 # ------------------------------------------------------------------------------
 # Distance between coordinates
 
@@ -190,15 +388,24 @@ Return angular separation between two sky coordinates, in radians.
 The angular separation is calculated using the [Vincenty formula](http://en.wikipedia.org/wiki/Great-circle_distance),
 which is slightly more complex and computationally expensive than some alternatives,
 but is stable at at all distances, including the poles and antipodes.
+
+`c1` and `c2` can be in different frames or representations. `c2` is converted to the frame of `c1`, which for a [`ProjectedCoords`](@ref) is the frame of its origin.
+
+To test whether two coordinates are the same point on the sky, compare their separation to a tolerance, e.g., `separation(c1, c2) < 1e-9`. See [Comparing Coordinates](@ref) for why `==` does not answer this.
 """
 separation(c1::T, c2::T) where {T <: AbstractSkyCoords} =
-    _separation(lon(c1), lat(c1), lon(c2), lat(c2))
+    _separation(lonlat(c1)..., lonlat(c2)...)
 
+# Capped, as rounding can push the chord of nearly opposite points above 2
 separation(c1::CartesianCoords{T}, c2::CartesianCoords{T}) where {T <: AbstractSkyCoords} =
-    2 * asin(norm(vec(c1) - vec(c2)) / 2)
+    2 * asin(min(sqrt(sum(abs2, vec(c1) - vec(c2))) / 2, 1))
 
-separation(c1::T1, c2::T2) where {T1 <: AbstractSkyCoords, T2 <: AbstractSkyCoords} =
-    separation(c1, convert(T1, c2))
+# Mixed types are compared in the left argument's frame. `convert` cannot target
+# a projected type, so a projected left argument is compared in its origin's frame.
+function separation(c1::T1, c2::T2) where {T1 <: AbstractSkyCoords, T2 <: AbstractSkyCoords}
+    T = _unprojected_type(T1)
+    return separation(convert(T, c1), convert(T, c2))
+end
 
 
 """
@@ -214,8 +421,13 @@ julia> position_angle(c1, c2) |> rad2deg
 90.0
 ```
 """
-position_angle(c1::T, c2::T) where {T <: AbstractSkyCoords} = _position_angle(lon(c1), lat(c1), lon(c2), lat(c2))
-position_angle(c1::T1, c2::T2) where {T1 <: AbstractSkyCoords, T2 <: AbstractSkyCoords} = position_angle(c1, convert(T1, c2))
+position_angle(c1::T, c2::T) where {T <: AbstractSkyCoords} = _position_angle(lonlat(c1)..., lonlat(c2)...)
+
+# As with `separation`, a projected left argument is compared in its origin's frame.
+function position_angle(c1::T1, c2::T2) where {T1 <: AbstractSkyCoords, T2 <: AbstractSkyCoords}
+    T = _unprojected_type(T1)
+    return position_angle(convert(T, c1), convert(T, c2))
+end
 
 
 function _position_angle(λ1, ϕ1, λ2, ϕ2)
@@ -234,8 +446,8 @@ end
 
 Offset a coordinate by a given angular separation, `separation`, in radians and position angle, `pa`, in radians.
 
-Uses the sine and cosine rules in spherical coordinates with corrections for the antipodes.
-Returns a sky coordinate of the same type as input.
+Follows the great circle that leaves the coordinate at position angle `pa`.
+Returns a sky coordinate of the same type as input, so a [`ProjectedCoords`](@ref) stays projected around the same origin.
 
 ### Examples
 ```jldoctest
@@ -251,7 +463,19 @@ julia> offset(c1, c2) .|> rad2deg
 ### See Also
 [`separation`](@ref), [`position_angle`](@ref)
 """
-offset(c::T, sep, pa) where {T <: AbstractSkyCoords} = T(_offset(lon(c), lat(c), sep, pa)...)
+function offset(c::T, sep, pa) where {T <: AbstractSkyCoords}
+    λ, φ = lonlat(c)
+    # cos(sep) k̂ + sin(sep) (sin(pa) ê + cos(pa) n̂) for the unit vectors k̂ to the coordinate, ê East and n̂ North,
+    # in the frame where the coordinate is at longitude 0, which saves a sincos
+    sinφ, cosφ = sincos(φ)
+    sin_sep, cos_sep = sincos(sep)
+    sin_pa, cos_pa = sincos(pa)
+    x = cos_sep * cosφ - sin_sep * cos_pa * sinφ
+    y = sin_sep * sin_pa
+    z = cos_sep * sinφ + sin_sep * cos_pa * cosφ
+    Δλ, φ′ = cart2coords((x, y, z))
+    return _reproject(c, fromlonlat(_unprojected_type(T), λ + Δλ, φ′))
+end
 
 """
     offset(::AbstractSkyCoords, AbstractSkyCoords) -> angle, angle
@@ -270,29 +494,6 @@ julia> offset(c1, c2) .|> rad2deg
 [`separation`](@ref), [`position_angle`](@ref)
 """
 offset(c1::AbstractSkyCoords, c2::AbstractSkyCoords) = separation(c1, c2), position_angle(c1, c2)
-
-#= use the cosine rule in spherical geometry with three points, the north pole, the starting point,
-and the final point.
-angles: (change in lon), (position angle), (-1/position angle)
-sides: (separation), (final co-latitude), (starting co-latitude)
-=#
-function _offset(λ, ϕ, separation, pa)
-    sin_a, cos_a = sincos(separation)
-    cos_c, sin_c = sincos(ϕ)
-    sin_B, cos_B = sincos(pa)
-
-    # solving cosine rule
-    cos_b = cos_c * cos_a + sin_c * sin_a * cos_B
-
-    # solving sine rule
-    xsin_A = sin_a * sin_B * sin_c
-    xcos_A = cos_a - cos_b * cos_c
-
-    # correction for antipodes, otherwise atan2
-    ang = sin_c < 1.0e-12 ? π / 2 + cos_c * (π / 2 - pa) : atan(xsin_A, xcos_A)
-
-    return mod2pi(λ + ang), asin(cos_b)
-end
 
 # Stub to extend in NearestNeighbors extension
 function match end

@@ -3,7 +3,7 @@
 [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://juliaastro.org/SkyCoords/stable)
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://juliaastro.org/SkyCoords.jl/dev)
 
-[![CI](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/ci.yml)
+[![Test](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/Test.yml/badge.svg)](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/Test.yml)
 [![PkgEval](https://juliaci.github.io/NanosoldierReports/pkgeval_badges/S/SkyCoords.svg)](https://juliaci.github.io/NanosoldierReports/pkgeval_badges/report.html)
 [![codecov](https://codecov.io/gh/JuliaAstro/SkyCoords.jl/graph/badge.svg?token=0WIe7bWYFj)](https://codecov.io/gh/JuliaAstro/SkyCoords.jl)
 
@@ -18,14 +18,17 @@ julia> Pkg.add("SkyCoords")
 ## Usage
 
 
-There are currently five supported coordinate systems. The following
+There are currently eight supported coordinate systems. The following
 immutable types are used to represent coordinates in each system:
 
 - `ICRSCoords`: ICRS coordinates system
 - `GalCoords`: Galactic coordinates system
 - `SuperGalCoords`: Super-Galactic coordinate system
+- `FK4Coords`: FK4 coordinates system (with arbitrary Besselian equinox)
+- `FK4NoETerms`: FK4 coordinates system without the E-terms of aberration (with arbitrary Besselian equinox)
 - `FK5Coords`: FK5 coordinates system (with arbitrary equinox)
 - `EclipticCoords`: Ecliptic coordinates system
+- `AltAzCoords`: Horizontal (altitude/azimuth) coordinates system, tied to an observer location and time via an `AltAzFrame` (conversions require loading [SOFA.jl](https://github.com/JuliaAstro/SOFA.jl))
 
 ```julia
 julia> c1 = ICRSCoords(0, 0)  # inputs are ra, dec in radians

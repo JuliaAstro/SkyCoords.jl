@@ -17,9 +17,15 @@ AbstractSkyCoords
 ICRSCoords
 GalCoords
 SuperGalCoords
+FK4Coords
+FK4NoETerms
 FK5Coords
 EclipticCoords
 CartesianCoords
+ProjectedCoords
+AltAzCoords
+AltAzFrame
+Observer
 ```
 
 ## Conversion
@@ -47,6 +53,9 @@ ICRSCoords{Float64}(0.0, 0.0)
   GalCoords{Float64}(1.6814027872278692, -1.0504884034813007)
   ```
 
+!!! note "Horizontal (alt/az) coordinates"
+    See the [`AltAzCoords`](@ref) docs for converting to and from this system, which take local observing conditions into account.
+
 ## Catalog Matching
 
 ```@docs
@@ -63,6 +72,8 @@ inrange
 separation
 position_angle
 offset
+SkyCoords.project
+SkyCoords.origin
 cartesian
 spherical
 SkyCoords.checklat

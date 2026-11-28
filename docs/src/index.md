@@ -1,7 +1,7 @@
 # SkyCoords.jl
 
 [![GitHub](https://img.shields.io/badge/Code-GitHub-black.svg)](https://github.com/JuliaAstro/SkyCoords.jl)
-[![CI](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/ci.yml)
+[![Test](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/Test.yml/badge.svg)](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/Test.yml)
 [![PkgEval](https://juliaci.github.io/NanosoldierReports/pkgeval_badges/S/SkyCoords.svg)](https://juliaci.github.io/NanosoldierReports/pkgeval_badges/report.html)
 [![codecov](https://codecov.io/gh/JuliaAstro/SkyCoords.jl/graph/badge.svg?token=0WIe7bWYFj)](https://codecov.io/gh/JuliaAstro/SkyCoords.jl)
 
@@ -23,14 +23,17 @@ DocTestSetup = :(using SkyCoords)
 ## Usage
 
 
-There are currently five supported coordinate systems. The following
+There are currently eight supported coordinate systems. The following
 immutable types are used to represent coordinates in each system:
 
 - [`ICRSCoords`](@ref): ICRS coordinates system
 - [`GalCoords`](@ref): Galactic coordinates system
 - [`SuperGalCoords`](@ref): Supergalactic coordinates system
+- [`FK4Coords`](@ref): FK4 coordinates system (with arbitrary Besselian equinox)
+- [`FK4NoETerms`](@ref): FK4 coordinates system without the E-terms of aberration (with arbitrary Besselian equinox)
 - [`FK5Coords`](@ref): FK5 coordinates system (with arbitrary equinox)
 - [`EclipticCoords`](@ref): Ecliptic coordinates system
+- [`AltAzCoords`](@ref): Horizontal (altitude/azimuth) coordinates system, tied to an [`Observer`](@ref) location and time via an [`AltAzFrame`](@ref)
 
 Each type holds a longitude and latitude, and each is a subtype of
 [`AbstractSkyCoords`](@ref).
@@ -183,6 +186,32 @@ The inverse operation, computing the separation and position angle from coordina
 ```jldoctest offs
 julia> offset(c1, c2) .≈ (sep, pa)
 (true, true)
+```
+
+### Comparing Coordinates
+
+`==` compares what two coordinates store: their frame, their representation, and their exact values. Element types do not need to match, although values that round differently, like `0.2` and `0.2f0`, are not equal. No conversion is performed, so two descriptions of one point on the sky in different frames or representations are not equal:
+
+```jldoctest compare
+julia> c = ICRSCoords(1.0, 0.2);
+
+julia> c == convert(GalCoords, c)
+false
+
+julia> c == cartesian(c)
+false
+```
+
+Converting back to the original frame does not make `==` reliable either, because each conversion rounds, so a round trip often does not return exactly the same values. `≈` applies a tolerance to the stored values and is not defined between spherical coordinates in different frames.
+
+To test whether two coordinates are the same point on the sky, compare their [`separation`](@ref) to a tolerance suited to your application. It accepts coordinates in different frames and representations, except for [`AltAzCoords`](@ref), which need an [`AltAzFrame`](@ref) to convert to or from another frame:
+
+```jldoctest compare
+julia> separation(c, convert(GalCoords, c)) < 1e-9 # Radians
+true
+
+julia> separation(c, cartesian(c)) < 1e-9
+true
 ```
 
 ## Catalog Matching

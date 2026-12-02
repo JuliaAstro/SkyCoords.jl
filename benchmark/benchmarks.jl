@@ -213,13 +213,9 @@ REPRESENTATION["unproject_unitful"] = @benchmarkable convert(ICRSCoords, $PROJEC
 const OFFSET_DQ = Ref(PROJECTED[].offset .* DynamicQuantities.u"rad")
 REPRESENTATION["construct_dynamicquantities"] =
     @benchmarkable ProjectedCoords($C1[], $OFFSET_DQ[]) evals = 1000
-# Skipped while they are stored as quantities, which cannot be converted out of
-# TODO: Drop this `if` once #133 is on `main`. CI also runs this suite against `main`, which still stores them that way
 const PROJECTED_DQ = Ref(ProjectedCoords(C1[], OFFSET_DQ[]))
-if !(eltype(PROJECTED_DQ[].offset) <: DynamicQuantities.UnionAbstractQuantity)
-    REPRESENTATION["unproject_dynamicquantities"] =
-        @benchmarkable convert(ICRSCoords, $PROJECTED_DQ[]) evals = 1000
-end
+REPRESENTATION["unproject_dynamicquantities"] =
+    @benchmarkable convert(ICRSCoords, $PROJECTED_DQ[]) evals = 1000
 
 # Horizontal coordinates (SOFA extension). The first conversion against a frame
 # computes its star-independent astrometry context and caches it there, so the

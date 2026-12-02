@@ -2,7 +2,7 @@ using AstroAngles
 using SOFA
 using Accessors
 using Unitful
-using DynamicQuantities: DynamicQuantities, @us_str, uconvert
+using DynamicQuantities: DynamicQuantities, @ua_str, @us_str, uconvert
 using ConstructionBase: setproperties
 using DelimitedFiles
 using ForwardDiff
@@ -560,14 +560,11 @@ VERSION > v"1.9-DEV" && @testset "Accessors" begin
 end
 
 VERSION > v"1.9-DEV" && @testset "Unitful" begin
-    @test ICRSCoords(1u"rad", 0.5) === ICRSCoords(1, 0.5)
-    @test GalCoords(1u"rad", 0.5u"rad") === GalCoords(1, 0.5)
-    @test SuperGalCoords(1u"rad", 0.5u"rad") === SuperGalCoords(1, 0.5)
-    @test FK4Coords{1950}(1u"°", 0.5) === FK4Coords{1950}(deg2rad(1), 0.5)
-    @test FK4NoETerms{1950}(1u"°", 0.5) === FK4NoETerms{1950}(deg2rad(1), 0.5)
-    @test FK5Coords{2000}(1u"°", 0.5) === FK5Coords{2000}(deg2rad(1), 0.5)
-    @test EclipticCoords{2000}(1u"°", 0.5u"°") === EclipticCoords{2000}(deg2rad(1), deg2rad(0.5))
-    @test AltAzCoords(0.5u"rad", 1u"°") === AltAzCoords(0.5, deg2rad(1))
+    # Construction from quantities, alone or mixed with plain radians, and with an element type
+    @testset for T in (ICRSCoords, GalCoords, SuperGalCoords, FK4Coords{1950}, FK4NoETerms{1950}, FK5Coords{2000}, EclipticCoords{2000}, AltAzCoords)
+        @test T(1u"°", 0.5u"rad") === T(deg2rad(1), 0.5)
+        @test T{Float32}(1u"°", 0.5) === T{Float32}(deg2rad(1), 0.5)
+    end
 
     @test SkyCoords.lat(u"rad", ICRSCoords(1, 0.5)) === 0.5u"rad"
     @test SkyCoords.lon(u"°", ICRSCoords(1, 0.5)) === rad2deg(1)u"°"
@@ -584,35 +581,32 @@ VERSION > v"1.9-DEV" && @testset "Unitful" begin
     @test offset(ICRSCoords(1, 0.5), 0.1, 100u"°") === offset(ICRSCoords(1, 0.5), 0.1, deg2rad(100))
     @test offset(ICRSCoords(1, 0.5), 0.1u"°", 100u"°") === offset(ICRSCoords(1, 0.5), deg2rad(0.1), deg2rad(100))
 
-    # Element-type-parameterized construction with quantities; these calls used
-    # to be ambiguous against the untyped inner constructors
-    @test ICRSCoords{Float64}(1u"rad", 0.5) === ICRSCoords(1, 0.5)
-    @test GalCoords{Float32}(1u"rad", 0.5u"rad") === GalCoords{Float32}(1, 0.5)
-    @test FK4Coords{1950, Float64}(1u"°", 0.5) === FK4Coords{1950}(deg2rad(1), 0.5)
-    @test FK4NoETerms{1950, Float64}(1u"°", 0.5) === FK4NoETerms{1950}(deg2rad(1), 0.5)
-    @test SuperGalCoords{Float64}(1u"rad", 0.5) === SuperGalCoords(1, 0.5)
-    @test FK5Coords{2000, Float64}(1u"°", 0.5) === FK5Coords{2000}(deg2rad(1), 0.5)
-    @test EclipticCoords{2000, Float64}(1u"°", 0.5u"°") === EclipticCoords{2000}(deg2rad(1), deg2rad(0.5))
-    @test AltAzCoords{Float64}(0.5u"rad", 1u"°") === AltAzCoords(0.5, deg2rad(1))
-
-    # Observer from quantities: angles in any angular unit, altitude in any
-    # length unit, mixing with plain radians/meters allowed
-    @test Observer(34.2247u"°", -118.0572u"°", 2u"km") === Observer(deg2rad(34.2247), deg2rad(-118.0572), 2000)
+    # Observer from quantities: angles in any angular unit, stored in radians,
+    # and the altitude in any length unit, kept as given
+    obs = Observer(34.2247u"°", -118.0572u"°", 2u"km")
+    @test obs.latitude === deg2rad(34.2247)
+    @test obs.altitude === 2.0u"km"
     @test Observer(0.5u"rad", -2.06) === Observer(0.5, -2.06)
-    @test Observer(0.5, -2.06u"rad", 1742u"m") === Observer(0.5, -2.06, 1742)
+    @test Observer{Float64, Float64}(1u"°", 2u"°", 3) === Observer(deg2rad(1), deg2rad(2), 3)
     @test_throws Unitful.DimensionError Observer(1742u"m", -2.06)
+    @test_throws Unitful.DimensionError Observer(0.5, -2.06, 1u"s")
+
+    # So are frame parameters, converted to the documented units for SOFA
+    frame = AltAzFrame(
+        obs, 2459526.6667; pressure = 82u"kPa", temperature = 283.15u"K", wavelength = 500u"nm",
+        dut1 = 300u"ms", xp = 1u"μrad", relative_humidity = 40u"percent",
+    )
+    @test frame.pressure === 82u"kPa"
+    @test SkyCoords._context(frame) == SkyCoords._context(AltAzFrame(obs, 2459526.6667; pressure = 820, temperature = 10, wavelength = 0.5, dut1 = 0.3, xp = 1.0e-6, relative_humidity = 0.4))
+    @test_throws Unitful.DimensionError AltAzFrame(obs, 2459526.6667; pressure = 1u"m")
 end
 
 VERSION > v"1.9-DEV" && @testset "DynamicQuantities" begin
-    # Construction from quantities strips to plain radians (=== holds for the underlying Float64 fields).
-    @test ICRSCoords(1us"rad", 0.5) === ICRSCoords(1, 0.5)
-    @test GalCoords(1us"rad", 0.5us"rad") === GalCoords(1, 0.5)
-    @test SuperGalCoords(1us"rad", 0.5us"rad") === SuperGalCoords(1, 0.5)
-    @test FK4Coords{1950}(1us"deg", 0.5) === FK4Coords{1950}(deg2rad(1), 0.5)
-    @test FK4NoETerms{1950}(1us"deg", 0.5) === FK4NoETerms{1950}(deg2rad(1), 0.5)
-    @test FK5Coords{2000}(1us"deg", 0.5) === FK5Coords{2000}(deg2rad(1), 0.5)
-    @test EclipticCoords{2000}(1us"deg", 0.5us"deg") === EclipticCoords{2000}(deg2rad(1), deg2rad(0.5))
-    @test AltAzCoords(0.5us"rad", 1us"deg") === AltAzCoords(0.5, deg2rad(1))
+    # Construction from quantities, alone or mixed with plain radians, and with an element type
+    @testset for T in (ICRSCoords, GalCoords, SuperGalCoords, FK4Coords{1950}, FK4NoETerms{1950}, FK5Coords{2000}, EclipticCoords{2000}, AltAzCoords)
+        @test T(1us"deg", 0.5us"rad") === T(deg2rad(1), 0.5)
+        @test T{Float32}(1us"deg", 0.5) === T{Float32}(deg2rad(1), 0.5)
+    end
 
     # Accessors return symbolic quantities in the requested units.
     # Symbolic `Quantity`s compare equal with `==` (not `===`, which is struct identity).
@@ -639,28 +633,30 @@ VERSION > v"1.9-DEV" && @testset "DynamicQuantities" begin
           convert(ICRSCoords, ProjectedCoords(o, SVector(1.0e-6, -2.0e-6)))
     @test_throws DynamicQuantities.DimensionError ProjectedCoords(o, SVector(1.0, 0.0) .* us"m")
 
-    # Element-type-parameterized construction with quantities; these calls used
-    # to be ambiguous against the untyped inner constructors
-    @test ICRSCoords{Float64}(1us"rad", 0.5) === ICRSCoords(1, 0.5)
-    @test GalCoords{Float32}(1us"rad", 0.5us"rad") === GalCoords{Float32}(1, 0.5)
-    @test FK4Coords{1950, Float64}(1us"deg", 0.5) === FK4Coords{1950}(deg2rad(1), 0.5)
-    @test FK4NoETerms{1950, Float64}(1us"deg", 0.5) === FK4NoETerms{1950}(deg2rad(1), 0.5)
-    @test SuperGalCoords{Float64}(1us"rad", 0.5) === SuperGalCoords(1, 0.5)
-    @test FK5Coords{2000, Float64}(1us"deg", 0.5) === FK5Coords{2000}(deg2rad(1), 0.5)
-    @test EclipticCoords{2000, Float64}(1us"deg", 0.5us"deg") === EclipticCoords{2000}(deg2rad(1), deg2rad(0.5))
-    @test AltAzCoords{Float64}(0.5us"rad", 1us"deg") === AltAzCoords(0.5, deg2rad(1))
+    # RealQuantity angles, and angles from both units packages at once
+    @test ICRSCoords(DynamicQuantities.RealQuantity(1.0), 0.5) === ICRSCoords(1, 0.5)
+    @test ICRSCoords(1us"rad", 0.5u"rad") === ICRSCoords(1, 0.5)
 
-    # Observer from quantities: angles in any angular unit, altitude in any
-    # length unit, mixing with plain radians/meters allowed
-    @test Observer(34.2247us"deg", -118.0572us"deg", 2us"km") === Observer(deg2rad(34.2247), deg2rad(-118.0572), 2000)
+    # Observer from quantities: angles stored in radians, the altitude kept as given
+    obs = Observer(34.2247us"deg", -118.0572us"deg", 2us"km")
+    @test obs.latitude === deg2rad(34.2247)
+    @test obs.altitude == 2us"km"
+    # Equal though symbolic units are not `===` across call sites
+    @test obs == Observer(34.2247us"deg", -118.0572us"deg", 2 * us"km")
+    @test hash(obs) == hash(Observer(34.2247us"deg", -118.0572us"deg", 2 * us"km"))
     @test Observer(0.5us"rad", -2.06) === Observer(0.5, -2.06)
-    @test Observer(0.5, -2.06us"rad", 1742us"m") === Observer(0.5, -2.06, 1742)
+    h = DynamicQuantities.RealQuantity(1742.0, length = 1)
+    @test Observer(0.5, -2.06, h).altitude === h
     @test_throws DynamicQuantities.DimensionError Observer(1742us"m", -2.06)
+
+    # So are frame parameters, converted to the documented units for SOFA
+    frame = AltAzFrame(obs, 2459526.6667; pressure = 82000us"Pa", temperature = 10ua"degC")
+    @test frame.pressure == 82000us"Pa"
+    @test SkyCoords._context(frame) == SkyCoords._context(AltAzFrame(obs, 2459526.6667; pressure = 820, temperature = 10))
+    @test_throws DynamicQuantities.DimensionError AltAzFrame(obs, 2459526.6667; pressure = 1us"m")
 end
 
-# Constructor methods across base and the units extensions are kept mutually
-# disjoint or covered; a regression here means a new method pair needs the same
-# treatment (see the typed slots in ext/UnitfulExt.jl and ext/DynamicQuantitiesExt.jl)
+# Methods across base and the extensions are kept free of ambiguities
 VERSION > v"1.9-DEV" && @testset "method ambiguities" begin
     exts = [
         Base.get_extension(SkyCoords, ext) for ext in
@@ -736,8 +732,9 @@ end
     @test SkyCoords.lon(AltAzCoords(0.3, 1.2)) == 1.2
     @test SkyCoords.lat(AltAzCoords(0.3, 1.2)) == 0.3
 
-    @test Observer(1, 2) === Observer{Float64}(1.0, 2.0, 0.0)
-    @test Observer(1.0f0, 2.0f0, 3.0f0) === Observer{Float32}(1.0, 2.0, 3.0)
+    @test Observer(1, 2) === Observer{Float64, Float64}(1.0, 2.0, 0.0)
+    @test Observer(1.0f0, 2.0f0, 3.0f0) === Observer{Float32, Float32}(1.0, 2.0, 3.0)
+    @test_throws ArgumentError Observer(34.2247, -118.0572) # degrees, not radians
 
     # element-type-only conversion stays within the frame
     @test convert(AltAzCoords, AltAzCoords(0.3, 0.4)) === AltAzCoords(0.3, 0.4)
@@ -839,6 +836,9 @@ end
     frame_refr = AltAzFrame(mt_wilson, jd; pressure = 820, temperature = 10, relative_humidity = 0.4)
     @test AltAzCoords(m13, frame_refr) == refr
     @test ICRSCoords(refr, frame_refr) ≈ m13  atol = 1.0e-7
+    # quantities convert like plain numbers in the documented units
+    observer_units = Observer(34.2247u"°", -118.0572u"°", 1.742u"km")
+    @test AltAzCoords(m13, AltAzFrame(observer_units, jd; pressure = 82u"kPa", temperature = 10u"°C", relative_humidity = 0.4)) == refr
 
     # repeated conversions reuse the astrometry context cached on first use
     @test frame.cache[] !== nothing
@@ -855,7 +855,7 @@ end
 
     # printing shows the constructor form with only the non-default keywords
     @test repr(frame) == "AltAzFrame($(repr(mt_wilson)), $jd)"
-    @test occursin("pressure = 820.0", repr(frame_refr))
+    @test occursin("pressure = 820", repr(frame_refr))
     @test !occursin("wavelength", repr(frame_refr))
     @test !occursin("cache", repr(frame_refr))
 
@@ -951,6 +951,7 @@ VERSION >= v"1.9" && @testset "Matching ($T1, $T2)" for T1 in [ICRSCoords, GalCo
     end
     ir = inrange(tree, convert(T2, refcat[1]), 0.1)
     @test sort(ir) == sort(knn(tree, convert(T2, refcat[1]), length(ir))[1])
+    @test inrange(tree, convert(T2, refcat[1]), 0.1us"rad") == ir
     @test reduce(==, inrange(tree, convert.(Ref(T2), [refcat[1], refcat[1]]), 0.1))
     @test_nowarn KDTree(reshape(refcat, (100, 10)))
     # Test non-vector input, nn

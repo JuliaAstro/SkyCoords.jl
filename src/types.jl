@@ -38,6 +38,19 @@ function checklat(lat)
     return lat
 end
 
+# `x` as a plain number in `unit`, a key of the units extensions' `_UNITS`
+# tables: plain numbers are taken to be in that unit, and the extensions convert
+# quantities. Quantities are otherwise kept as given.
+_ustrip(unit::Symbol, x) = x
+_radians(x) = _ustrip(:rad, x)
+
+# The element type of coordinates from angles `a` and `b`: their plain radians, promoted and floated
+_angletype(a, b) = float(promote_type(typeof(_radians(a)), typeof(_radians(b))))
+
+# Angles as coordinates store them, in radians of type `T`: longitude wrapped to [0, 2π), latitude checked
+_lon(::Type{T}, x) where {T} = mod2pi(convert(T, _radians(x)))
+_lat(::Type{T}, x) where {T} = checklat(convert(T, _radians(x)))
+
 """
     ICRSCoords <: AbstractSkyCoords
     ICRSCoords(ra, dec)
@@ -53,10 +66,9 @@ This is the current standard adopted by the International Astronomical Union not
 struct ICRSCoords{T <: Real} <: AbstractSkyCoords
     ra::T
     dec::T
-    ICRSCoords{T}(ra::Real, dec::Real) where {T <: Real} = new(mod2pi(ra), checklat(dec))
+    ICRSCoords{T}(ra::Number, dec::Number) where {T <: Real} = new(_lon(T, ra), _lat(T, dec))
 end
-ICRSCoords(ra::T, dec::T) where {T <: Real} = ICRSCoords{float(T)}(ra, dec)
-ICRSCoords(ra::Real, dec::Real) = ICRSCoords(promote(ra, dec)...)
+ICRSCoords(ra::Number, dec::Number) = ICRSCoords{_angletype(ra, dec)}(ra, dec)
 ICRSCoords(c::T) where {T <: AbstractSkyCoords} = convert(ICRSCoords, c)
 ICRSCoords{F}(c::T) where {F, T <: AbstractSkyCoords} = convert(ICRSCoords{F}, c)
 
@@ -75,10 +87,9 @@ This coordinate system is defined based on the projection of the Milky Way galax
 struct GalCoords{T <: Real} <: AbstractSkyCoords
     l::T
     b::T
-    GalCoords{T}(l::Real, b::Real) where {T <: Real} = new(mod2pi(l), checklat(b))
+    GalCoords{T}(l::Number, b::Number) where {T <: Real} = new(_lon(T, l), _lat(T, b))
 end
-GalCoords(l::T, b::T) where {T <: Real} = GalCoords{float(T)}(l, b)
-GalCoords(l::Real, b::Real) = GalCoords(promote(l, b)...)
+GalCoords(l::Number, b::Number) = GalCoords{_angletype(l, b)}(l, b)
 GalCoords(c::T) where {T <: AbstractSkyCoords} = convert(GalCoords, c)
 GalCoords{F}(c::T) where {F, T <: AbstractSkyCoords} = convert(GalCoords{F}, c)
 
@@ -97,10 +108,9 @@ The supergalactic plane as so-far observed is more or less perpendicular to the 
 struct SuperGalCoords{T <: Real} <: AbstractSkyCoords
     l::T
     b::T
-    SuperGalCoords{T}(l::Real, b::Real) where {T <: Real} = new(mod2pi(l), checklat(b))
+    SuperGalCoords{T}(l::Number, b::Number) where {T <: Real} = new(_lon(T, l), _lat(T, b))
 end
-SuperGalCoords(l::T, b::T) where {T <: Real} = SuperGalCoords{float(T)}(l, b)
-SuperGalCoords(l::Real, b::Real) = SuperGalCoords(promote(l, b)...)
+SuperGalCoords(l::Number, b::Number) = SuperGalCoords{_angletype(l, b)}(l, b)
 SuperGalCoords(c::T) where {T <: AbstractSkyCoords} = convert(SuperGalCoords, c)
 SuperGalCoords{F}(c::T) where {F, T <: AbstractSkyCoords} = convert(SuperGalCoords{F}, c)
 
@@ -125,10 +135,9 @@ frame.
 struct FK5Coords{e, T <: Real} <: AbstractSkyCoords
     ra::T
     dec::T
-    FK5Coords{e, T}(ra::Real, dec::Real) where {T <: Real, e} = new(mod2pi(ra), checklat(dec))
+    FK5Coords{e, T}(ra::Number, dec::Number) where {T <: Real, e} = new(_lon(T, ra), _lat(T, dec))
 end
-FK5Coords{e}(ra::T, dec::T) where {e, T <: Real} = FK5Coords{e, float(T)}(ra, dec)
-FK5Coords{e}(ra::Real, dec::Real) where {e} = FK5Coords{e}(promote(ra, dec)...)
+FK5Coords{e}(ra::Number, dec::Number) where {e} = FK5Coords{e, _angletype(ra, dec)}(ra, dec)
 FK5Coords{e}(c::T) where {e, T <: AbstractSkyCoords} = convert(FK5Coords{e}, c)
 FK5Coords{e, F}(c::T) where {e, F, T <: AbstractSkyCoords} = convert(FK5Coords{e, F}, c)
 constructorof(::Type{<:FK5Coords{e}}) where {e} = FK5Coords{e}
@@ -148,10 +157,9 @@ This coordinate system is geocentric with the ecliptic plane as the xy-plane wit
 struct EclipticCoords{e, T <: Real} <: AbstractSkyCoords
     lon::T
     lat::T
-    EclipticCoords{e, T}(lon::Real, lat::Real) where {e, T <: Real} = new(mod2pi(lon), checklat(lat))
+    EclipticCoords{e, T}(lon::Number, lat::Number) where {e, T <: Real} = new(_lon(T, lon), _lat(T, lat))
 end
-EclipticCoords{e}(lon::T, lat::T) where {e, T <: Real} = EclipticCoords{e, float(T)}(lon, lat)
-EclipticCoords{e}(lon::Real, lat::Real) where {e} = EclipticCoords{e}(promote(lon, lat)...)
+EclipticCoords{e}(lon::Number, lat::Number) where {e} = EclipticCoords{e, _angletype(lon, lat)}(lon, lat)
 EclipticCoords{e}(c::AbstractSkyCoords) where {e} = convert(EclipticCoords{e}, c)
 EclipticCoords{e, F}(c::AbstractSkyCoords) where {e, F} = convert(EclipticCoords{e, F}, c)
 constructorof(::Type{<:EclipticCoords{e}}) where {e} = EclipticCoords{e}
@@ -172,10 +180,9 @@ The predecessor to [`FK5Coords`](@ref). Like `FK5Coords`, this system is defined
 struct FK4Coords{e, T <: Real} <: AbstractSkyCoords
     ra::T
     dec::T
-    FK4Coords{e, T}(ra::Real, dec::Real) where {T <: Real, e} = new(mod2pi(ra), checklat(dec))
+    FK4Coords{e, T}(ra::Number, dec::Number) where {T <: Real, e} = new(_lon(T, ra), _lat(T, dec))
 end
-FK4Coords{e}(ra::T, dec::T) where {e, T <: Real} = FK4Coords{e, float(T)}(ra, dec)
-FK4Coords{e}(ra::Real, dec::Real) where {e} = FK4Coords{e}(promote(ra, dec)...)
+FK4Coords{e}(ra::Number, dec::Number) where {e} = FK4Coords{e, _angletype(ra, dec)}(ra, dec)
 FK4Coords{e}(c::T) where {e, T <: AbstractSkyCoords} = convert(FK4Coords{e}, c)
 FK4Coords{e, F}(c::T) where {e, F, T <: AbstractSkyCoords} = convert(FK4Coords{e, F}, c)
 constructorof(::Type{<:FK4Coords{e}}) where {e} = FK4Coords{e}
@@ -194,10 +201,9 @@ constructorof(::Type{<:FK4Coords{e}}) where {e} = FK4Coords{e}
 struct FK4NoETerms{e, T <: Real} <: AbstractSkyCoords
     ra::T
     dec::T
-    FK4NoETerms{e, T}(ra::Real, dec::Real) where {T <: Real, e} = new(mod2pi(ra), checklat(dec))
+    FK4NoETerms{e, T}(ra::Number, dec::Number) where {T <: Real, e} = new(_lon(T, ra), _lat(T, dec))
 end
-FK4NoETerms{e}(ra::T, dec::T) where {e, T <: Real} = FK4NoETerms{e, float(T)}(ra, dec)
-FK4NoETerms{e}(ra::Real, dec::Real) where {e} = FK4NoETerms{e}(promote(ra, dec)...)
+FK4NoETerms{e}(ra::Number, dec::Number) where {e} = FK4NoETerms{e, _angletype(ra, dec)}(ra, dec)
 FK4NoETerms{e}(c::T) where {e, T <: AbstractSkyCoords} = convert(FK4NoETerms{e}, c)
 FK4NoETerms{e, F}(c::T) where {e, F, T <: AbstractSkyCoords} = convert(FK4NoETerms{e, F}, c)
 constructorof(::Type{<:FK4NoETerms{e}}) where {e} = FK4NoETerms{e}
@@ -220,10 +226,10 @@ julia> m13 = ICRSCoords(4.3713, 0.6364)
 ICRSCoords{Float64}(4.3713, 0.6364)
 
 julia> mt_wilson = Observer(deg2rad(34.2247), deg2rad(-118.0572), 1742)
-Observer{Float64}(0.5973337005073033, -2.0604868456854497, 1742.0)
+Observer(0.5973337005073033, -2.0604868456854497, 1742.0)
 
 julia> frame = AltAzFrame(mt_wilson, 2459526.6667)  # 2021-11-08T04:00 UTC
-AltAzFrame(Observer{Float64}(0.5973337005073033, -2.0604868456854497, 1742.0), 2.4595266667e6)
+AltAzFrame(Observer(0.5973337005073033, -2.0604868456854497, 1742.0), 2.4595266667e6)
 
 julia> altaz = AltAzCoords(m13, frame)
 AltAzCoords{Float64}(0.23340717371373332, 5.326718442771835)
@@ -243,10 +249,9 @@ The source is treated as a fixed point at infinity: proper motion, parallax, and
 struct AltAzCoords{T <: Real} <: AbstractSkyCoords
     alt::T
     az::T
-    AltAzCoords{T}(alt::Real, az::Real) where {T <: Real} = new(checklat(alt), mod2pi(az))
+    AltAzCoords{T}(alt::Number, az::Number) where {T <: Real} = new(_lat(T, alt), _lon(T, az))
 end
-AltAzCoords(alt::T, az::T) where {T <: Real} = AltAzCoords{float(T)}(alt, az)
-AltAzCoords(alt::Real, az::Real) = AltAzCoords(promote(alt, az)...)
+AltAzCoords(alt::Number, az::Number) = AltAzCoords{_angletype(alt, az)}(alt, az)
 AltAzCoords(c::T) where {T <: AbstractSkyCoords} = convert(AltAzCoords, c)
 AltAzCoords{F}(c::T) where {F, T <: AbstractSkyCoords} = convert(AltAzCoords{F}, c)
 
@@ -260,25 +265,34 @@ The geodetic (WGS84) location of an observer on Earth. Together with an observat
 - `longitude` - Longitude in radians, east-positive (-π, π)
 - `altitude` - Height above the WGS84 reference ellipsoid in meters
 
-With [Unitful.jl](https://github.com/PainterQubits/Unitful.jl) or [DynamicQuantities.jl](https://github.com/JuliaPhysics/DynamicQuantities.jl) loaded, the arguments may instead be given as quantities, the latitude and longitude as angles and the altitude as a length:
+With [Unitful.jl](https://github.com/PainterQubits/Unitful.jl) or [DynamicQuantities.jl](https://github.com/JuliaPhysics/DynamicQuantities.jl) loaded, the arguments may instead be given as quantities, the latitude and longitude as angles and the altitude as a length. Like coordinates, the angles are stored in radians. The altitude is stored as given:
 
 ```jldoctest
-julia> using SkyCoords, DynamicQuantities
+julia> using SkyCoords, Unitful
 
-julia> Observer(34.2247u"°", -118.0572u"°", 1742u"m")
-Observer{Float64}(0.5973337005073033, -2.0604868456854497, 1742.0)
+julia> Observer(34.2247u"°", -118.0572u"°", 1.742u"km")
+Observer(0.5973337005073033, -2.0604868456854497, 1.742 km)
 ```
 """
-struct Observer{T <: Real}
+struct Observer{T <: Real, H <: Number}
     latitude::T
     longitude::T
-    altitude::T
-    Observer{T}(latitude, longitude, altitude) where {T <: Real} = new(latitude, longitude, altitude)
+    altitude::H
+    function Observer{T, H}(latitude::Number, longitude::Number, altitude::Number) where {T <: Real, H <: Number}
+        _ustrip(:m, altitude) # Throws for a quantity that is not a length
+        return new(_lat(T, latitude), _radians(longitude), altitude)
+    end
 end
-Observer(latitude::T, longitude::T, altitude::T) where {T <: Real} =
-    Observer{float(T)}(latitude, longitude, altitude)
-Observer(latitude::Real, longitude::Real, altitude::Real = 0) =
-    Observer(promote(latitude, longitude, altitude)...)
+function Observer(latitude::Number, longitude::Number, altitude::Number = 0)
+    h = float(altitude)
+    return Observer{_angletype(latitude, longitude), typeof(h)}(latitude, longitude, h)
+end
+
+# Fieldwise rather than the default `===`, which compares DynamicQuantities'
+# symbolic units by identity
+Base.:(==)(a::Observer, b::Observer) = (a.latitude, a.longitude, a.altitude) == (b.latitude, b.longitude, b.altitude)
+Base.hash(o::Observer, h::UInt) = hash((o.latitude, o.longitude, o.altitude), hash(Observer, h))
+Base.show(io::IO, o::Observer) = print(io, "Observer", (o.latitude, o.longitude, o.altitude))
 
 """
     AltAzFrame(observer, jd; kwargs...)
@@ -296,20 +310,23 @@ The observing context of a horizontal coordinate: an [`Observer`](@ref) location
 - `relative_humidity = 0`: Relative humidity at the observer, 0-1 (used for refraction)
 - `wavelength = 0.55`: Observing wavelength in μm (used for refraction)
 
-All parameters are stored as `Float64`. Note the accuracy consequences of the defaults: `dut1 = 0` can misplace a coordinate by up to ~13″ of Earth rotation (|UT1 -- UTC| is kept below 0.9 s), `xp = yp = 0` by a few tenths of an arcsecond, and `pressure = 0` ignores refraction entirely, which amounts to ~1′ at 45° altitude and over half a degree at the horizon. With refraction enabled, the SOFA model is accurate to ~0.05″ (optical) above 20° altitude, degrading to arcminutes at the horizon.
+Plain numbers are taken to be in the units above. With Unitful.jl or DynamicQuantities.jl loaded, quantities in any compatible unit are also accepted, e.g., `pressure = 82u"kPa"`, and are kept as given until passed to SOFA. Note the accuracy consequences of the defaults: `dut1 = 0` can misplace a coordinate by up to ~13″ of Earth rotation (|UT1 -- UTC| is kept below 0.9 s), `xp = yp = 0` by a few tenths of an arcsecond, and `pressure = 0` ignores refraction entirely, which amounts to ~1′ at 45° altitude and over half a degree at the horizon. With refraction enabled, the SOFA model is accurate to ~0.05″ (optical) above 20° altitude, degrading to arcminutes at the horizon.
 
 The first conversion against a frame computes SOFA's star-independent astrometry context ([`SOFA.apco13`](@extref)) and caches it within the frame, so converting many coordinates against the same frame, e.g., `AltAzCoords.(catalog, frame)`, performs the expensive per-time setup only once.
 """
 struct AltAzFrame
-    observer::Observer{Float64}
+    # The observing context as given, plain numbers or quantities. It is read
+    # once per frame, to compute the astrometry context, so the abstract field
+    # types cost nothing per conversion.
+    observer::Observer
     jd::Float64
-    dut1::Float64
-    xp::Float64
-    yp::Float64
-    pressure::Float64
-    temperature::Float64
-    relative_humidity::Float64
-    wavelength::Float64
+    dut1::Number
+    xp::Number
+    yp::Number
+    pressure::Number
+    temperature::Number
+    relative_humidity::Number
+    wavelength::Number
     # Star-independent astrometry context, computed and read only by the
     # SOFA.jl extension; `nothing` until first use. Untyped because the
     # value's type belongs to the extension.
@@ -321,12 +338,22 @@ function AltAzFrame(
         dut1 = 0, xp = 0, yp = 0,
         pressure = 0, temperature = 0, relative_humidity = 0, wavelength = 0.55,
     )
-    return AltAzFrame(
-        Observer{Float64}(observer.latitude, observer.longitude, observer.altitude),
-        jd, dut1, xp, yp, pressure, temperature, relative_humidity, wavelength,
+    frame = AltAzFrame(
+        observer, jd, dut1, xp, yp, pressure, temperature, relative_humidity, wavelength,
         Ref{Any}(nothing),
     )
+    _context(frame) # Throws for quantities of the wrong dimension
+    return frame
 end
+
+# The observing context as SOFA takes it: plain `Float64`s in the documented
+# units (`convert`, as `Float64(40u"percent")` keeps the unit)
+_context(f::AltAzFrame) = map(x -> convert(Float64, x), (
+    latitude = f.observer.latitude, longitude = f.observer.longitude, altitude = _ustrip(:m, f.observer.altitude),
+    jd = f.jd, dut1 = _ustrip(:s, f.dut1), xp = _radians(f.xp), yp = _radians(f.yp),
+    pressure = _ustrip(:hPa, f.pressure), temperature = _ustrip(:°C, f.temperature),
+    relative_humidity = f.relative_humidity, wavelength = _ustrip(:μm, f.wavelength),
+))
 
 # Every field except the astrometry cache, which is an internal memo rather
 # than part of the frame's value: frames describe the same observing context
@@ -343,13 +370,13 @@ Base.hash(f::AltAzFrame, h::UInt) = hash(_frame_fields(f), hash(AltAzFrame, h))
 function Base.show(io::IO, f::AltAzFrame)
     print(io, "AltAzFrame(", f.observer, ", ", f.jd)
     sep = "; "
+    context = _context(f)
     for (name, default) in pairs((
-            dut1 = 0.0, xp = 0.0, yp = 0.0,
-            pressure = 0.0, temperature = 0.0, relative_humidity = 0.0, wavelength = 0.55,
+            dut1 = 0, xp = 0, yp = 0,
+            pressure = 0, temperature = 0, relative_humidity = 0, wavelength = 0.55,
         ))
-        value = getfield(f, name)
-        if value != default
-            print(io, sep, name, " = ", value)
+        if context[name] != default
+            print(io, sep, name, " = ", getfield(f, name))
             sep = ", "
         end
     end

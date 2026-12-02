@@ -107,7 +107,8 @@ _unprojected_type(::Type{<:ProjectedCoords{TC}}) where {TC <: AbstractSkyCoords}
 # As in Base, `y` already of that type is returned as is. `y` is brought into the origin's frame without the
 # origin's element type, so it is not rounded to it.
 Base.oftype(x::ProjectedCoords, y::AbstractSkyCoords) =
-    y isa typeof(x) ? y : typeof(x)(origin(x), _project_offset(origin(x), convert(_spherical_type(typeof(x)), y)))
+    y isa typeof(x) && origin(y) == origin(x) ? y :
+    typeof(x)(origin(x), _project_offset(origin(x), convert(_spherical_type(typeof(x)), y)))
 
 # The Cartesian representation is tagged with the origin's frame.
 # `constructorof(typeof(c))` (the generic tag choice) must keep returning

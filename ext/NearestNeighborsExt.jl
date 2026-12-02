@@ -2,7 +2,7 @@ module NearestNeighborsExt
 
 using NearestNeighbors: Euclidean
 import NearestNeighbors: KDTree, nn, knn, inrange
-using SkyCoords: AbstractSkyCoords, ICRSCoords, CartesianCoords
+using SkyCoords: AbstractSkyCoords, ICRSCoords, CartesianCoords, _radians
 import SkyCoords: match
 
 # Convert arbitrary coordinates into reference coordinate system
@@ -104,21 +104,21 @@ end
 *Requires NearestNeighbors.jl to be loaded (e.g., `using NearestNeighbors`).*
 
 Searches for coordinates in the `tree` with angular separations from `coord`
-less than `seplim`, which must be given in radians. If `tree = KDTree(data)`,
+less than `seplim`, in radians or as an angle quantity. If `tree = KDTree(data)`,
 returns indices into `data`.
 """
 function inrange(tree::KDTree, coord::AbstractSkyCoords, seplim::Number)
-    cart_sep = 2 * sin(seplim / 2) # Cartesian distance = seplim
+    cart_sep = 2 * sin(_radians(seplim) / 2) # Cartesian distance = seplim
     return inrange(tree, _convert(coord), cart_sep)
 end
 
 """
     inrange(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords}, seplim::Number)
 
-For each coordinate in `coords`, finds coordinates in `tree` that lie within `seplim` radians.
+For each coordinate in `coords`, finds coordinates in `tree` that lie within `seplim`, in radians or as an angle quantity.
 """
 function inrange(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords}, seplim::Number)
-    cart_sep = 2 * sin(seplim / 2) # Cartesian distance = seplim
+    cart_sep = 2 * sin(_radians(seplim) / 2) # Cartesian distance = seplim
     return inrange(tree, map(_convert, vec(coords)), cart_sep)
 end
 

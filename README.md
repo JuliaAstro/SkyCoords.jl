@@ -4,7 +4,7 @@
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://juliaastro.org/SkyCoords.jl/dev)
 
 [![Test](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/Test.yml/badge.svg)](https://github.com/JuliaAstro/SkyCoords.jl/actions/workflows/Test.yml)
-[![PkgEval](https://juliaci.github.io/NanosoldierReports/pkgeval_badges/S/SkyCoords.svg)](https://juliaci.github.io/NanosoldierReports/pkgeval_badges/report.html)
+[![PkgEval](https://perf.julialang.org/badges/pkgeval/SkyCoords.svg)](https://perf.julialang.org/?tab=eco-pkgeval&pkg=SkyCoords)
 [![codecov](https://codecov.io/gh/JuliaAstro/SkyCoords.jl/graph/badge.svg?token=0WIe7bWYFj)](https://codecov.io/gh/JuliaAstro/SkyCoords.jl)
 
 Basic astronomical coordinate systems in Julia.

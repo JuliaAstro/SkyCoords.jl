@@ -48,8 +48,9 @@ _radians(x) = _ustrip(:rad, x)
 _angletype(a, b) = float(promote_type(typeof(_radians(a)), typeof(_radians(b))))
 
 # Angles as coordinates store them, in radians of type `T`: longitude wrapped to [0, 2π), latitude checked
+# (before rounding, as `Float32(π / 2) > π / 2`)
 _lon(::Type{T}, x) where {T} = mod2pi(convert(T, _radians(x)))
-_lat(::Type{T}, x) where {T} = checklat(convert(T, _radians(x)))
+_lat(::Type{T}, x) where {T} = convert(T, checklat(_radians(x)))
 
 """
     ICRSCoords <: AbstractSkyCoords

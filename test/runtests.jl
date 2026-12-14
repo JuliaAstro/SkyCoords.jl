@@ -225,6 +225,7 @@ end
     for C in (ICRSCoords, GalCoords, SuperGalCoords, FK4Coords{1950}, FK4NoETerms{1950}, FK5Coords{2000}, EclipticCoords{2000})
         @test C(0, π / 2) isa C # Poles are valid (closed interval)
         @test C(0, -π / 2) isa C
+        @test C{Float32}(0, π / 2) isa C{Float32} # Checked before rounding up past π/2
         @test_throws ArgumentError C(0, nextfloat(π / 2))
         @test_throws ArgumentError C(0, prevfloat(-π / 2))
         @test_throws ArgumentError C(0, 2)
@@ -234,6 +235,7 @@ end
     # AltAzCoords takes (alt, az), so the latitude-like check applies to its first argument
     @test AltAzCoords(π / 2, 0) isa AltAzCoords
     @test AltAzCoords(-π / 2, 0) isa AltAzCoords
+    @test AltAzCoords{Float32}(π / 2, 0) isa AltAzCoords{Float32}
     @test_throws ArgumentError AltAzCoords(nextfloat(π / 2), 0)
     @test_throws ArgumentError AltAzCoords(prevfloat(-π / 2), 0)
     @test_throws ArgumentError AltAzCoords(2, 0)

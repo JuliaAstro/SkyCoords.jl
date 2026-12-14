@@ -469,7 +469,7 @@ end
 """
     offset(::AbstractSkyCoords, separation, pa) -> coordinate
 
-Offset a coordinate by a given angular separation, `separation`, in radians and position angle, `pa`, in radians.
+Offset a coordinate by a given angular separation, `separation`, and position angle, `pa`, in radians or as angle quantities.
 
 Follows the great circle that leaves the coordinate at position angle `pa`.
 Returns a sky coordinate of the same type as input, so a [`ProjectedCoords`](@ref) stays projected around the same origin.
@@ -493,8 +493,8 @@ function offset(c::T, sep, pa) where {T <: AbstractSkyCoords}
     # cos(sep) k̂ + sin(sep) (sin(pa) ê + cos(pa) n̂) for the unit vectors k̂ to the coordinate, ê East and n̂ North,
     # in the frame where the coordinate is at longitude 0, which saves a sincos
     sinφ, cosφ = sincos(φ)
-    sin_sep, cos_sep = sincos(sep)
-    sin_pa, cos_pa = sincos(pa)
+    sin_sep, cos_sep = sincos(_radians(sep))
+    sin_pa, cos_pa = sincos(_radians(pa))
     x = cos_sep * cosφ - sin_sep * cos_pa * sinφ
     y = sin_sep * sin_pa
     z = cos_sep * sinφ + sin_sep * cos_pa * cosφ

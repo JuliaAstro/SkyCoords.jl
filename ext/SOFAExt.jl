@@ -15,12 +15,10 @@ const ALTAZ_TO_ALTAZ_MSG = "Converting between two horizontal frames with a sing
 # Concurrent first uses recompute the same value, so the unsynchronized write is benign.
 function _astrom(frame::AltAzFrame)
     if frame.cache[] === nothing
-        observer = frame.observer
+        c = SkyCoords._context(frame)
         frame.cache[] = first(apco13(
-            frame.jd, 0.0, frame.dut1,
-            observer.longitude, observer.latitude, observer.altitude,
-            frame.xp, frame.yp,
-            frame.pressure, frame.temperature, frame.relative_humidity, frame.wavelength,
+            c.jd, 0.0, c.dut1, c.longitude, c.latitude, c.altitude, c.xp, c.yp,
+            c.pressure, c.temperature, c.relative_humidity, c.wavelength,
         ))
     end
     return frame.cache[]
@@ -48,7 +46,7 @@ function _altaz_to(::Type{T}, c::HorizontalCoords, frame::AltAzFrame) where {T <
     return convert(T, ICRSCoords(ra, dec))
 end
 
-# The coordinate constructors all take `Real` (or coordinate) arguments, so
+# The coordinate constructors all take `Number` (or coordinate) arguments, so
 # this generic reverse is disjoint from every one of them; no per-family
 # disambiguation is needed. Projected targets are rejected inside `convert`
 # with an informative error.

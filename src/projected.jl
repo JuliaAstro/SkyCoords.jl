@@ -32,9 +32,6 @@ function ProjectedCoords(origin::AbstractSkyCoords, offset::SVector{2, T}) where
     return ProjectedCoords{typeof(origin), float(T)}(origin, offset)
 end
 
-# An offset in radians. The Unitful extension converts angle quantities, which are otherwise kept as given.
-_radians(x::Real) = x
-
 """
     origin(c::ProjectedCoords) -> coordinate
 

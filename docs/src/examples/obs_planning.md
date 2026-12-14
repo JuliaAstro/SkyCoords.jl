@@ -16,7 +16,7 @@ Then we define the observation location, for example at the top of Mount Wilson:
 mt_wilson = Observer(deg2rad(34.2247), deg2rad(-118.0572), 1742)
 ```
 !!! note
-    [`Observer`](@ref) takes the geodetic latitude and east-positive longitude in radians, and the altitude above the WGS84 ellipsoid in meters.
+    [`Observer`](@ref) takes the geodetic latitude and east-positive longitude in radians, and the altitude above the WGS84 ellipsoid in meters. With Unitful.jl or DynamicQuantities.jl loaded, it also takes quantities in any compatible units, e.g., `Observer(34.2247u"°", -118.0572u"°", 1.742u"km")`.
 
 We will observe at 4:00 UTC on 2021 Nov 08, which corresponds to 8:00 PM the night before local time. A time package such as [AstroTime.jl](@extref AstroTime :doc:`index`) can be useful for computing the required UTC Julian date from a calendar date, but here we write it directly. Together, the location and time define the observing context, which we describe with an [`AltAzFrame`](@ref):
 

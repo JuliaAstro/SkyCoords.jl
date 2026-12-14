@@ -86,6 +86,8 @@ julia> SkyCoords.lat(us"μrad", c)
 910.0 μrad
 ```
 
+Angles must be `Number`s, so use `Quantity` or `RealQuantity` rather than `GenericQuantity`, which DynamicQuantities provides for non-numeric values such as arrays.
+
 ### Parsing from strings
 
 The [AstroAngles.jl](https://github.com/JuliaAstro/AstroAngles.jl) package provides convenient string parsing utilities

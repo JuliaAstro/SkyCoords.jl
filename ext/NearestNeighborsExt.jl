@@ -63,35 +63,33 @@ function nn(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords})
 end
 
 """
-    knn(tree::KDTree, coord::AbstractSkyCoords, k::Int, sortres::Bool = false)
+    knn(tree::KDTree, coord::AbstractSkyCoords, k::Int)
 
 *Requires NearestNeighbors.jl to be loaded (e.g., `using NearestNeighbors`).*
 
 Queries the `tree` for the `k` nearest entries to the provided `coord`. Returns
 vectors `(id, sep)`, which, respectively, contain the indices into the tree of
 the `k` nearest entries, and the angular separations between `coord` and the `k`
-nearest entries, in radians. If `sortres` is `true`, the returned neighbors are
-sorted by separation.
+nearest entries, in radians. The neighbors are sorted by separation.
 """
-function knn(tree::KDTree, coord::AbstractSkyCoords, k::Int, sortres::Bool = false)
-    id, sep = knn(tree, _convert(coord), k, sortres)
+function knn(tree::KDTree, coord::AbstractSkyCoords, k::Int)
+    id, sep = knn(tree, _convert(coord), k)
     @. sep = 2 * asin(sep / 2) # Convert from cartesian separation to radians
     return id, sep
 end
 
 """
-    knn(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords}, k::Int, sortres::Bool = false)
+    knn(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords}, k::Int)
 
 Returns arrays `(id, sep)` containing vectors of indices and angular separations
 (in radians) of the `k` closest entries in `tree` for each coordinate in
-`coords`. If `sortres` is `true`, the returned neighbors are sorted by
-separation.
+`coords`. The neighbors are sorted by separation.
 """
-function knn(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords}, k::Int, sortres::Bool = false)
+function knn(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords}, k::Int)
     if isempty(coords)
         throw(ArgumentError("`coords` provided to `knn` cannot be empty."))
     end
-    id, sep = knn(tree, map(_convert, vec(coords)), k, sortres)
+    id, sep = knn(tree, map(_convert, vec(coords)), k)
     for i in eachindex(sep)
         @. sep[i] = 2 * asin(sep[i] / 2) # Convert from cartesian separation to radians
     end
@@ -120,6 +118,21 @@ For each coordinate in `coords`, finds coordinates in `tree` that lie within `se
 function inrange(tree::KDTree, coords::AbstractArray{<:AbstractSkyCoords}, seplim::Number)
     cart_sep = 2 * sin(_radians(seplim) / 2) # Cartesian distance = seplim
     return inrange(tree, map(_convert, vec(coords)), cart_sep)
+end
+
+# Vectors and matrices of coordinates also match NearestNeighbors' own
+# `AbstractVecOrMat` query methods, so these resolve the ambiguity
+const _CoordArray = AbstractArray{<:AbstractSkyCoords}
+const _CoordVecOrMat = AbstractVecOrMat{<:AbstractSkyCoords}
+nn(tree::KDTree, coords::_CoordVecOrMat) = invoke(nn, Tuple{KDTree, _CoordArray}, tree, coords)
+knn(tree::KDTree, coords::_CoordVecOrMat, k::Int) = invoke(knn, Tuple{KDTree, _CoordArray, Int}, tree, coords, k)
+inrange(tree::KDTree, coords::_CoordVecOrMat, seplim::Number) =
+    invoke(inrange, Tuple{KDTree, _CoordArray, Number}, tree, coords, seplim)
+
+# NearestNeighbors 1 removed `sortres` and always sorts
+function knn(tree::KDTree, coords::Union{AbstractSkyCoords, _CoordArray}, k::Int, sortres::Bool)
+    Base.depwarn("`knn(tree, coords, k, sortres)` is deprecated, use `knn(tree, coords, k)`, which always sorts by separation.", :knn)
+    return knn(tree, coords, k)
 end
 
 """
@@ -174,7 +187,7 @@ function match(
     if nthneighbor == 1
         return nn(tree, matchcoords)
     else
-        id, sep = knn(tree, matchcoords, nthneighbor, true)
+        id, sep = knn(tree, matchcoords, nthneighbor)
         return getindex.(id, nthneighbor), getindex.(sep, nthneighbor)
     end
 end

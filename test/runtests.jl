@@ -922,9 +922,7 @@ VERSION >= v"1.9" && @testset "Matching ($T1, $T2)" for T1 in [ICRSCoords, GalCo
         id, sep = knn(tree, convert.(Ref(T2), [refcat[n], refcat[2], refcat[3]]), 2)
         @test length(id) == length(sep) == 3
         @test all(length(id[i]) .== length(sep[i]) .== 2 for i in eachindex(id, sep))
-        @test all((n in id[1], 2 in id[2], 3 in id[3]))
-        id, sep = knn(tree, convert.(Ref(T2), [refcat[n], refcat[2], refcat[3]]), 2, true)
-        @test (id[1][1] == n) & (id[2][1] == 2) & (id[3][1] == 3) # Order guaranteed by sortres = true
+        @test (id[1][1] == n) & (id[2][1] == 2) & (id[3][1] == 3) # Sorted by separation
         # Test match
         rr = randperm(rng, n)
         matchcat = convert.(Ref(T2), refcat)[rr]
@@ -938,13 +936,7 @@ VERSION >= v"1.9" && @testset "Matching ($T1, $T2)" for T1 in [ICRSCoords, GalCo
         id3, sep3 = SkyCoords.match(refcat, matchcat; nthneighbor = 2)
         @test all(id3 .!= id2)
         @test all(sep3 .> sep2)
-        kid, ksep = knn(tree, matchcat[n], 2, false)
-        # sortres = false does not guarantee order;
-        # the second neighbor is whichever one has greater separation
-        a = argmax(ksep)
-        @test id3[n] == kid[a]
-        @test sep3[n] ≈ ksep[a]
-        kid, ksep = knn(tree, matchcat[n], 2, true)
+        kid, ksep = knn(tree, matchcat[n], 2)
         @test id3[n] == kid[2]
         @test sep3[n] ≈ ksep[2]
         # Test with CartesianCoords
@@ -955,6 +947,9 @@ VERSION >= v"1.9" && @testset "Matching ($T1, $T2)" for T1 in [ICRSCoords, GalCo
     @test sort(ir) == sort(knn(tree, convert(T2, refcat[1]), length(ir))[1])
     @test inrange(tree, convert(T2, refcat[1]), 0.1us"rad") == ir
     @test reduce(==, inrange(tree, convert.(Ref(T2), [refcat[1], refcat[1]]), 0.1))
+    # `sortres` is deprecated and ignored
+    @test (@test_deprecated knn(tree, refcat[1], 2, false)) == knn(tree, refcat[1], 2)
+    @test (@test_deprecated knn(tree, refcat[1:3], 2, false)) == knn(tree, refcat[1:3], 2)
     @test_nowarn KDTree(reshape(refcat, (100, 10)))
     # Test non-vector input, nn
     id1, sep1 = nn(tree, reshape(refcat[1:4], (2, 2)))
@@ -966,6 +961,9 @@ VERSION >= v"1.9" && @testset "Matching ($T1, $T2)" for T1 in [ICRSCoords, GalCo
     @test size(id1) == size(sep1) == (2, 2)
     id2, sep2 = knn(tree, refcat[1:4], 3)
     @test (vec(id1) == id2) & (vec(sep1) == sep2)
+    # 3-D input skips the vector and matrix methods
+    @test vec.(nn(tree, reshape(refcat[1:8], (2, 2, 2)))) == nn(tree, refcat[1:8])
+    @test vec.(knn(tree, reshape(refcat[1:8], (2, 2, 2)), 3)) == knn(tree, refcat[1:8], 3)
     # Test non-vector input, match
     rr = randperm(rng, 1000)
     matchcat = refcat[rr]

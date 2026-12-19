@@ -11,7 +11,7 @@ Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
 [compat]
 BenchmarkTools = "1"
 DynamicQuantities = "1"
-NearestNeighbors = "0.4.9"
+NearestNeighbors = "0.4.9, 1.1"
 PrettyTables = "3"
 SOFA = "2"
 StableRNGs = "1.0.4"
